@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>三相电流不平衡快速判断</title>
+<style>
+  :root{
+    --bg:#f4f6fb;
+    --card:#ffffff;
+    --primary:#2563eb;
+    --ok:#16a34a;
+    --warn:#dc2626;
+    --text:#1f2937;
+    --muted:#6b7280;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  body{
+    margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--bg);
+    color:var(--text);
+    padding:16px 14px 40px;
+  }
+  .wrap{max-width:520px;margin:0 auto;}
+  h1{font-size:20px;text-align:center;margin:8px 0 4px;}
+  .sub{text-align:center;color:var(--muted);font-size:13px;margin-bottom:14px;}
+  .card{
+    background:var(--card);
+    border-radius:14px;
+    padding:16px;
+    box-shadow:0 2px 10px rgba(0,0,0,.05);
+    margin-bottom:14px;
+  }
+  .card h2{font-size:15px;margin:0 0 12px;padding-left:8px;border-left:4px solid var(--primary);}
+  .row{display:flex;align-items:center;margin-bottom:12px;}
+  .row label{width:96px;font-size:15px;flex-shrink:0;}
+  .row input{
+    flex:1;height:44px;font-size:17px;padding:0 12px;
+    border:1px solid #d1d5db;border-radius:8px;outline:none;
+  }
+  .row input:focus{border-color:var(--primary);}
+  .row .unit{width:28px;text-align:right;color:var(--muted);font-size:14px;margin-left:6px;}
+  .btns{display:flex;gap:10px;margin-top:4px;}
+  button{
+    flex:1;height:48px;font-size:17px;font-weight:600;border:none;border-radius:10px;cursor:pointer;
+  }
+  #calc{background:var(--primary);color:#fff;}
+  #reset{background:#e5e7eb;color:var(--text);}
+  button:active{opacity:.8;}
+  .result{display:none;text-align:center;padding:6px 4px;}
+  .verdict{
+    font-size:28px;font-weight:700;padding:14px 0;border-radius:12px;margin-bottom:14px;
+  }
+  .verdict.ok{background:#ecfdf5;color:var(--ok);}
+  .verdict.bad{background:#fef2f2;color:var(--warn);}
+  .detail{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;}
+  .item{
+    background:#f3f4f6;border-radius:8px;padding:8px 14px;min-width:86px;
+  }
+  .item .k{font-size:12px;color:var(--muted);}
+  .item .v{font-size:20px;font-weight:700;margin-top:2px;}
+  .hint{font-size:12px;color:var(--muted);line-height:1.7;margin-top:12px;text-align:left;}
+  .note{font-size:12px;color:var(--muted);text-align:center;line-height:1.8;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>三相电流不平衡快速判断</h1>
+  <div class="sub">城区供电所 · 现场快速判断工具</div>
+
+  <div class="card">
+    <h2>输入三相电流（A）</h2>
+    <div class="row"><label>A 相电流</label><input id="ia" type="number" inputmode="decimal" min="0" step="0.1" placeholder="如 100"><span class="unit">A</span></div>
+    <div class="row"><label>B 相电流</label><input id="ib" type="number" inputmode="decimal" min="0" step="0.1" placeholder="如 90"><span class="unit">A</span></div>
+    <div class="row"><label>C 相电流</label><input id="ic" type="number" inputmode="decimal" min="0" step="0.1" placeholder="如 110"><span class="unit">A</span></div>
+    <div class="btns">
+      <button id="calc">判断</button>
+      <button id="reset">清空</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>中性线校验（可选）</h2>
+    <div class="row"><label>中性线电流</label><input id="in" type="number" inputmode="decimal" min="0" step="0.1" placeholder="可选"><span class="unit">A</span></div>
+    <div class="row"><label>额定电流</label><input id="ir" type="number" inputmode="decimal" min="0" step="0.1" placeholder="可选"><span class="unit">A</span></div>
+    <div class="hint">中性线电流不应超过低压侧额定电流的 25%。</div>
+  </div>
+
+  <div class="card result" id="result">
+    <div class="verdict" id="verdict"></div>
+    <div class="detail">
+      <div class="item"><div class="k">最大值</div><div class="v" id="vmax">-</div></div>
+      <div class="item"><div class="k">最小值</div><div class="v" id="vmin">-</div></div>
+      <div class="item"><div class="k">平均值</div><div class="v" id="vavg">-</div></div>
+      <div class="item"><div class="k">不平衡度</div><div class="v" id="vimb">-</div></div>
+    </div>
+    <div class="hint" id="nline" style="display:none;"></div>
+  </div>
+
+  <div class="note">
+    判定标准：不平衡度 = (最大值 − 最小值) ÷ 平均值 × 100%<br>
+    ≤ 15% 正常 ✓ ｜ &gt; 15% 三相不平衡 ⚠️
+  </div>
+</div>
+
+<script>
+  const $ = id => document.getElementById(id);
+  function num(v){ return v === '' || v === null ? null : Number(v); }
+  function fmt(v, d){ return (v == null || isNaN(v)) ? '-' : Number(v.toFixed(d ?? 1)); }
+
+  function calc(){
+    const a = num($('ia').value), b = num($('ib').value), c = num($('ic').value);
+    const arr = [a, b, c].filter(v => v != null);
+    if(arr.length === 0){
+      alert('请输入至少一相电流'); return;
+    }
+    const mx = Math.max(...arr), mn = Math.min(...arr);
+    const sum = arr.reduce((s, v) => s + v, 0);
+    const avgv = sum / arr.length;
+
+    let verdict, cls, imb;
+    if(avgv === 0){
+      verdict = '无负荷'; cls = 'ok'; imb = null;
+    } else {
+      imb = (mx - mn) / avgv * 100;
+      if(imb > 15){ verdict = '三相不平衡 ⚠️'; cls = 'bad'; }
+      else { verdict = '正常 ✓'; cls = 'ok'; }
+    }
+
+    const vr = $('verdict');
+    vr.textContent = verdict;
+    vr.className = 'verdict ' + cls;
+    $('vmax').textContent = fmt(mx);
+    $('vmin').textContent = fmt(mn);
+    $('vavg').textContent = fmt(avgv);
+    $('vimb').textContent = imb == null ? '-' : fmt(imb) + '%';
+
+    // 中性线校验
+    const inn = num($('in').value), ir = num($('ir').value);
+    const nl = $('nline');
+    if(inn != null && ir != null && ir > 0){
+      const pct = inn / ir * 100;
+      nl.style.display = 'block';
+      nl.textContent = '中性线校验：' + inn + 'A ÷ ' + ir + 'A = ' + fmt(pct) + '%' +
+        (pct > 25 ? '，超过 25%，中性线可能过载 ⚠️' : '，未超过 25% ✓');
+    } else {
+      nl.style.display = 'none';
+    }
+
+    $('result').style.display = 'block';
+    $('result').scrollIntoView({behavior:'smooth', block:'nearest'});
+  }
+
+  function reset(){
+    ['ia','ib','ic','in','ir'].forEach(id => $(id).value = '');
+    $('result').style.display = 'none';
+  }
+
+  $('calc').addEventListener('click', calc);
+  $('reset').addEventListener('click', reset);
+</script>
+</body>
+</html>
